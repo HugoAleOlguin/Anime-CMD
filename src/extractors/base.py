@@ -38,7 +38,7 @@ def _is_ssl_error(exc: Exception) -> bool:
     return False
 
 
-def fetch_embed_html(url: str, timeout: int = 4, referer: Optional[str] = None) -> Optional[str]:
+def fetch_embed_html(url: str, timeout: float = 3.0, referer: Optional[str] = None) -> Optional[str]:
     """Obtiene el HTML del servidor de video con referer adecuado y fallback SSL resiliente."""
     headers = dict(DEFAULT_HEADERS)
     if referer:
@@ -56,7 +56,7 @@ def fetch_embed_html(url: str, timeout: int = 4, referer: Optional[str] = None) 
     except Exception:
         return None
 
-def verify_stream(url: str, referer: Optional[str] = None, timeout: float = 1.8) -> bool:
+def verify_stream(url: str, referer: Optional[str] = None, timeout: float = 1.4) -> bool:
     """Verifica si el enlace de video responde con status 200/206 y no es un señuelo HTML."""
     if not url or not url.startswith("http"):
         return False
@@ -71,7 +71,7 @@ def verify_stream(url: str, referer: Optional[str] = None, timeout: float = 1.8)
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             ctype = resp.headers.get("Content-Type", "").lower()
-            if "text/html" in ctype:
+            if any(bad in ctype for bad in ("text/html", "javascript", "text/css", "image/", "application/json")):
                 return False
             return resp.status in (200, 206)
     except urllib.error.HTTPError as e:

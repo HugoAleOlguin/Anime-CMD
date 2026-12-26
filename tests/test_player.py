@@ -102,6 +102,17 @@ class TestMPVPlayerSecurity(unittest.TestCase):
             self.player.play("https://stream.example.com/video.m3u8", "Title")
         self.assertIn("mpv no fue encontrado", str(ctx.exception))
 
+    def test_episode_finished_detection_near_end_and_eof(self):
+        """Verifica detección de episodio terminado (>=92% de duración o End of file)."""
+        self.player.last_duration = "00:24:00"
+        self.player.ended_eof = False
+        self.assertFalse(self.player.is_episode_finished("00:10:00"))
+        self.assertTrue(self.player.is_episode_finished("00:22:30"))
+
+        self.player.last_duration = None
+        self.player.ended_eof = True
+        self.assertTrue(self.player.is_episode_finished("00:00:00"))
+
 
 if __name__ == "__main__":
     unittest.main()

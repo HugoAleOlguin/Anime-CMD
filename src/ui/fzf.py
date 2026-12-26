@@ -37,10 +37,11 @@ class FZFSelector:
     def build_cmd(
         self,
         prompt: str = "  ❯ ",
-        height: str = "40%",
+        height: str = "65%",
         delimiter: str = "\t",
         with_nth: str = "1",
-        header: Optional[str] = None
+        header: Optional[str] = None,
+        border_label: Optional[str] = None
     ) -> List[str]:
         """Construye el comando fzf con bordes redondeados y paleta Tokyo Night."""
         cmd = [
@@ -49,20 +50,25 @@ class FZFSelector:
             f"--with-nth={with_nth}",
             f"--prompt={prompt}",
             f"--height={height}",
+            "--min-height=14",
+            "--header-first",
         ]
         cmd.extend(FZF_THEME_ARGS)
         if header:
             cmd.append(f"--header={header}")
+        if border_label:
+            cmd.append(f"--border-label= {border_label} ")
         return cmd
 
     def select(
         self,
         options: List[str],
         prompt: str = "  ❯ ",
-        height: str = "40%",
+        height: str = "65%",
         delimiter: str = "\t",
         with_nth: str = "1",
-        header: Optional[str] = None
+        header: Optional[str] = None,
+        border_label: Optional[str] = None
     ) -> Optional[str]:
         """Abre fzf de forma interactiva y retorna la línea seleccionada en UTF-8."""
         if not options:
@@ -77,7 +83,8 @@ class FZFSelector:
             height=height,
             delimiter=delimiter,
             with_nth=with_nth,
-            header=header
+            header=header,
+            border_label=border_label
         )
 
         # Enviar input en bytes UTF-8 explícitos para no depender del codepage cp1252 de Windows

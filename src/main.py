@@ -1,4 +1,4 @@
-"""Punto de entrada principal de Anime-CMD con TUI moderna y Quick-Resume."""
+"""Punto de entrada principal de Anime-CMD con TUI moderna, carga perezosa, historial y navegación fluida."""
 import os
 import sys
 
@@ -21,24 +21,177 @@ if sys.platform == "win32":
     os.system("")
 
 import re
+import time
 import argparse
 from typing import Optional, List
 from src.core.config import VERSION
-from src.core.models import HistoryEntry, EpisodeItem
+from src.core.models import HistoryEntry, EpisodeItem, AudioType
 from src.core.db import DatabaseManager
 from src.core.player import MPVPlayer
-from src.providers.registry import ProviderRegistry
-from src.extractors.registry import ExtractorRegistry
 from src.ui.fzf import FZFSelector
-from src.ui.theme import CYAN, BOLD, RESET, PURPLE, GRAY
+from src.ui.theme import CYAN, BOLD, RESET, PURPLE, GRAY, GREEN, ORANGE, RED, WHITE
 from src.ui.printer import (
     clear_screen, print_unified_card, print_quick_resume, print_banner,
     print_help, print_version, print_info, print_warn, print_error
 )
 
+# Referencias lazy para evitar cargar BeautifulSoup/SSL/proveedores antes de mostrar la UI
+ProviderRegistry = None
+ExtractorRegistry = None
+
+
+def _build_provider_registry():
+    if ProviderRegistry is not None:
+        return ProviderRegistry()
+    from src.providers.registry import ProviderRegistry as _ProviderRegistry
+    return _ProviderRegistry()
+
+
+def _build_extractor_registry():
+    if ExtractorRegistry is not None:
+        return ExtractorRegistry()
+    from src.extractors.registry import ExtractorRegistry as _ExtractorRegistry
+    return _ExtractorRegistry()
+
+
+def _format_results_summary(results, elapsed_sec: float) -> str:
+    n_lat = sum(1 for r in results if r.audio_type == AudioType.LATINO)
+    n_multi = sum(1 for r in results if r.audio_type == AudioType.MULTI)
+    n_sub = sum(1 for r in results if r.audio_type == AudioType.SUBTITULADO)
+    n_cast = sum(1 for r in results if r.audio_type == AudioType.CASTELLANO)
+    parts = []
+    if n_lat:
+        parts.append(f"{n_lat} LAT")
+    if n_multi:
+        parts.append(f"{n_multi} LAT+")
+    if n_cast:
+        parts.append(f"{n_cast} CAST")
+    if n_sub:
+        parts.append(f"{n_sub} SUB")
+    breakdown = " · ".join(parts) if parts else "0"
+    return f"{len(results)} resultados ({breakdown}) en {elapsed_sec:.2f}s"
+
+
+def _build_episode_options(episodes: List[EpisodeItem], anime_history: Optional[HistoryEntry]) -> List[str]:
+    """Construye la lista de episodios para FZF con atajo rápido al último visto en el tope."""
+    last_ep = anime_history.last_episode if anime_history else None
+    last_pos = anime_history.progress if anime_history else None
+
+    options: List[str] = []
+    if last_ep:
+        matched_ep = next(
+            (e for e in episodes if not e.is_season_header and str(e.number) == str(last_ep)),
+            None
+        )
+        if matched_ep:
+            pos_txt = f" • {last_pos}" if (last_pos and last_pos != "00:00:00") else ""
+            quick_line = (
+                f"  {GREEN}{BOLD}⚡ Continuar Cap. {last_ep}{pos_txt}{RESET}  "
+                f"{GRAY}│  Salto directo al último visto{RESET}\t{matched_ep.url}\t{matched_ep.number}\tRESUME"
+            )
+            options.append(quick_line)
+
+    for ep in episodes:
+        options.append(ep.format_menu_line(current_watched_ep=last_ep, watched_progress=last_pos))
+    return options
+
+
+def _history_menu(
+    db: DatabaseManager,
+    fzf: FZFSelector,
+    player: MPVPlayer,
+    ensure_engines,
+    get_engines,
+    force_sub: bool,
+    secret_mode: bool
+) -> str:
+    """Gestor interactivo de historial: ver, reanudar, borrar entradas o limpiar todo."""
+    while True:
+        entries = db.get_all_history(limit=50, include_secret=secret_mode)
+        if not entries:
+            print_warn("Tu historial está vacío.")
+            try:
+                input(f"{GRAY}Presiona ENTER para volver...{RESET}")
+            except Exception:
+                pass
+            return "SEARCH"
+
+        options = [e.format_menu_line() for e in entries]
+        options.append(f"  {ORANGE}🗑  Borrar un anime del historial{RESET}\tACTION_DELETE\tACTION")
+        options.append(f"  {RED}🧹 Limpiar historial completo{RESET}\tACTION_CLEAR\tACTION")
+
+        selected = fzf.select(
+            options,
+            prompt="  ❯ ",
+            header=f"{len(entries)} anime(s) en historial • ENTER: Reanudar • ESC: Volver",
+            border_label="Anime-CMD › Historial"
+        )
+        if not selected:
+            return "SEARCH"
+
+        parts = selected.split("\t")
+        if len(parts) >= 2 and parts[1] == "ACTION_DELETE":
+            del_opts = [e.format_menu_line() for e in entries]
+            to_del = fzf.select(
+                del_opts,
+                prompt="  🗑 ",
+                header="Elegí el anime a eliminar • ENTER: Borrar • ESC: Cancelar",
+                border_label="Historial › Borrar entrada"
+            )
+            if to_del:
+                dp = to_del.split("\t")
+                del_url = dp[1] if len(dp) > 1 else ""
+                del_title = dp[3] if len(dp) > 3 else ""
+                db.delete_anime(del_title, url=del_url)
+                print_info(f"Eliminado '{del_title}' del historial.")
+            continue
+
+        if len(parts) >= 2 and parts[1] == "ACTION_CLEAR":
+            confirm = fzf.select(
+                ["✅ Sí, limpiar todo el historial", "↩ Cancelar"],
+                prompt="  ❯ ",
+                height="25%",
+                header="¿Confirmás vaciar el historial?",
+                border_label="Confirmar limpieza"
+            )
+            if confirm and "Sí" in confirm:
+                removed = db.clear_history(include_secret=secret_mode)
+                print_info(f"Historial limpiado ({removed} entrada(s) eliminada(s)).")
+                return "SEARCH"
+            continue
+
+        if len(parts) < 6:
+            continue
+
+        h_url, h_prov, h_title, h_ep, h_pos = parts[1], parts[2], parts[3], parts[4], parts[5]
+        ensure_engines()
+        provider_reg, extractor_reg = get_engines()
+        print_info(f"Reanudando {h_title} (Capítulo {h_ep}, Posición {h_pos})...")
+        flow_res = play_flow(
+            anime_title=h_title,
+            anime_url=h_url,
+            provider_id=h_prov,
+            episode_num=h_ep,
+            start_pos=h_pos,
+            db=db,
+            fzf=fzf,
+            player=player,
+            provider_reg=provider_reg,
+            extractor_reg=extractor_reg,
+            force_sub=force_sub,
+            secret_mode=bool(secret_mode or h_prov == "secret")
+        )
+        if flow_res == "EXIT":
+            return "EXIT"
+        if flow_res == "SEARCH":
+            return "SEARCH"
+        # Si fue BACK, volver a la lista del historial
+
+
 def main():
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("-s", "--sub", action="store_true", help="Forzar subtitulado")
+    parser.add_argument("-H", "--history", "--historial", dest="show_history", action="store_true", help="Abrir historial")
     parser.add_argument("-r", "--resume", "--continue", "--continue-watch", dest="continue_watch", action="store_true", help="Reanudar último anime")
     parser.add_argument("-c", "-h", "--help", "--comandos", dest="help", action="store_true", help="Mostrar ayuda y comandos")
     parser.add_argument("-hh", dest="secret_mode", action="store_true", help=argparse.SUPPRESS)
@@ -59,16 +212,35 @@ def main():
     db = DatabaseManager()
     fzf = FZFSelector()
     player = MPVPlayer()
-    provider_reg = ProviderRegistry()
-    extractor_reg = ExtractorRegistry()
+    provider_reg = None
+    extractor_reg = None
 
-    # Modo Reanudar explícito (-c)
+    def ensure_engines():
+        nonlocal provider_reg, extractor_reg
+        if provider_reg is None:
+            provider_reg = _build_provider_registry()
+        if extractor_reg is None:
+            extractor_reg = _build_extractor_registry()
+
+    def get_engines():
+        return provider_reg, extractor_reg
+
+    secret_mode = bool(args.secret_mode)
+
+    # Modo Historial explícito (-H / --history)
+    if args.show_history:
+        res_h = _history_menu(db, fzf, player, ensure_engines, get_engines, args.sub, secret_mode)
+        if res_h == "EXIT":
+            return
+
+    # Modo Reanudar explícito (-r / --continue)
     if args.continue_watch:
-        last = db.get_last_watched(include_secret=bool(args.secret_mode))
+        last = db.get_last_watched(include_secret=secret_mode)
         if not last:
             print_warn("No hay ningún anime en el historial para reanudar.")
             return
 
+        ensure_engines()
         print_info(f"Reanudando {last.anime_title} (Capítulo {last.last_episode}, Posición {last.progress})...")
         flow_res = play_flow(
             anime_title=last.anime_title,
@@ -82,16 +254,17 @@ def main():
             provider_reg=provider_reg,
             extractor_reg=extractor_reg,
             force_sub=args.sub,
-            secret_mode=bool(args.secret_mode or getattr(last, "is_secret", False) or last.provider == "secret")
+            secret_mode=bool(secret_mode or getattr(last, "is_secret", False) or last.provider == "secret")
         )
         if flow_res not in ("SEARCH", "BACK"):
             return
 
     initial_search = " ".join(args.query).strip() if args.query else None
-    secret_mode = bool(args.secret_mode)
 
     # Bucle principal de navegación interactiva
     while True:
+        query_force_sub = bool(args.sub)
+
         if initial_search:
             search_term = initial_search
             initial_search = None
@@ -109,7 +282,7 @@ def main():
 
             if not search_term:
                 if last:
-                    # El usuario pulsó ENTER directamente -> activar reanudación rápida
+                    ensure_engines()
                     print_info(f"Reanudando {last.anime_title} (Capítulo {last.last_episode}, Posición {last.progress})...")
                     flow_res = play_flow(
                         anime_title=last.anime_title,
@@ -131,13 +304,27 @@ def main():
                 else:
                     return
 
-        if search_term.lower() in ("salir", "exit", "quit", ":q"):
+        low_term = search_term.lower()
+        if low_term in ("salir", "exit", "quit", ":q"):
             print("¡Hasta la próxima!")
             return
 
-        if search_term.lower() in ("-c", "-h", "--help", "--comandos", "comandos", "ayuda", "help"):
+        if low_term in ("-c", "-h", "--help", "--comandos", "comandos", "ayuda", "help"):
             print_help()
             return
+
+        if low_term in ("h", "-H".lower(), "--history", "--historial", "historial", "history"):
+            res_h = _history_menu(db, fzf, player, ensure_engines, get_engines, args.sub, secret_mode)
+            if res_h == "EXIT":
+                return
+            continue
+
+        # Permitir "-s <búsqueda>" directo en el prompt interactivo
+        if search_term.startswith("-s ") or search_term.startswith("--sub "):
+            query_force_sub = True
+            search_term = search_term.split(" ", 1)[1].strip()
+            if not search_term:
+                continue
 
         # Activar modo secreto si se escribió -hh en la búsqueda interactiva
         if search_term.startswith("-hh"):
@@ -152,6 +339,7 @@ def main():
                 except (KeyboardInterrupt, EOFError):
                     continue
                 if not search_term and last:
+                    ensure_engines()
                     print_info(f"Reanudando {last.anime_title} (Capítulo {last.last_episode}, Posición {last.progress})...")
                     flow_res = play_flow(
                         anime_title=last.anime_title,
@@ -164,7 +352,7 @@ def main():
                         player=player,
                         provider_reg=provider_reg,
                         extractor_reg=extractor_reg,
-                        force_sub=args.sub,
+                        force_sub=query_force_sub,
                         secret_mode=True
                     )
                     if flow_res in ("SEARCH", "BACK"):
@@ -174,19 +362,26 @@ def main():
         if not search_term:
             continue
 
+        ensure_engines()
         if secret_mode:
             print_info(f"Consultando servidor secreto para '{search_term}'...")
         else:
-            print_info(f"Buscando '{search_term}' en todos los servidores disponibles...")
-        results = provider_reg.search_all(search_term, force_sub=args.sub, secret_mode=secret_mode)
+            mode_label = "Subtitulado prioritario" if query_force_sub else "Audio Latino prioritario"
+            print_info(f"Buscando '{search_term}' ({mode_label})...")
+
+        t_search = time.perf_counter()
+        results = provider_reg.search_all(search_term, force_sub=query_force_sub, secret_mode=secret_mode)
+        dt_search = time.perf_counter() - t_search
 
         if not results:
-            print_warn(f"No se encontraron animes para '{search_term}'.")
+            print_warn(f"No se encontraron animes para '{search_term}' ({dt_search:.2f}s).")
             try:
                 input(f"{GRAY}Presiona ENTER para buscar de nuevo...{RESET}")
             except Exception:
                 pass
             continue
+
+        summary = _format_results_summary(results, dt_search)
 
         # Nivel 1: Selección de anime desde resultados
         back_to_search_prompt = False
@@ -195,10 +390,10 @@ def main():
             selected_line = fzf.select(
                 options,
                 prompt="  ❯ ",
-                header=f"'{search_term}' • ↑/↓/TAB: Navegar • ENTER: Elegir • ESC: Volver a buscar"
+                header=f"'{search_term}' • {summary} • ENTER: Elegir • ESC: Buscar otro",
+                border_label="Anime-CMD › Resultados"
             )
             if not selected_line:
-                # El usuario pulsó ESC en la lista de animes -> Volver al buscador
                 back_to_search_prompt = True
                 break
 
@@ -216,37 +411,48 @@ def main():
                 print_error(f"Proveedor '{provider_id}' no reconocido.")
                 continue
 
-            print_info(f"Cargando lista de capítulos de '{anime_title}'...")
+            print_info(f"Cargando capítulos de '{anime_title}'...")
             episodes = prov.get_episodes(anime_url)
             if not episodes:
-                print_error("No se pudieron cargar los capítulos del anime seleccionado.")
+                print_warn(f"No se pudieron cargar los capítulos de '{anime_title}'. Probá otro resultado.")
+                time.sleep(0.9)
                 continue
 
             # Nivel 2: Selección de capítulo
-            short_title = (anime_title[:24] + "...") if len(anime_title) > 27 else anime_title
+            short_title = (anime_title[:28] + "...") if len(anime_title) > 31 else anime_title
+            real_count = sum(1 for e in episodes if not e.is_season_header)
             back_to_anime_list = False
 
             while True:
-                anime_history = db.get_anime(anime_title)
-                last_ep = anime_history.last_episode if anime_history else None
-                episode_options = [ep.format_menu_line(current_watched_ep=last_ep) for ep in episodes]
+                anime_history = db.get_anime(anime_title, url=anime_url)
+                episode_options = _build_episode_options(episodes, anime_history)
 
                 selected_ep = fzf.select(
                     episode_options,
                     prompt="  ❯ ",
-                    header=f"{short_title} • ↑/↓/TAB: Navegar • ENTER: Ver • ESC: Volver a animes"
+                    header=f"{short_title} ({real_count} caps) • Escribí nº para filtrar • PgUp/PgDn: Saltar • ESC: Volver",
+                    border_label="Anime-CMD › Capítulos"
                 )
                 if not selected_ep:
-                    # El usuario pulsó ESC en la lista de episodios -> Volver a la lista de animes
                     back_to_anime_list = True
                     break
 
                 ep_parts = selected_ep.split("\t")
                 if len(ep_parts) > 1 and ep_parts[1] == "HEADER":
-                    continue  # Click en separador de temporada
+                    continue
 
                 ep_url = ep_parts[1] if len(ep_parts) > 1 else anime_url
                 ep_num = ep_parts[2] if len(ep_parts) > 2 else "1"
+
+                # Retomar timestamp guardado si se eligió el capítulo último visto
+                start_pos = "00:00:00"
+                if (
+                    anime_history
+                    and str(anime_history.last_episode) == str(ep_num)
+                    and anime_history.progress
+                    and anime_history.progress != "00:00:00"
+                ):
+                    start_pos = anime_history.progress
 
                 # Nivel 3: Reproducción y menú posterior
                 flow_res = play_flow(
@@ -254,13 +460,13 @@ def main():
                     anime_url=anime_url,
                     provider_id=provider_id,
                     episode_num=ep_num,
-                    start_pos="00:00:00",
+                    start_pos=start_pos,
                     db=db,
                     fzf=fzf,
                     player=player,
                     provider_reg=provider_reg,
                     extractor_reg=extractor_reg,
-                    force_sub=args.sub,
+                    force_sub=query_force_sub,
                     episodes=episodes,
                     initial_ep_url=ep_url,
                     secret_mode=secret_mode
@@ -272,7 +478,6 @@ def main():
                     back_to_search_prompt = True
                     break
                 elif flow_res == "BACK":
-                    # Volver a la lista de episodios de este anime
                     continue
                 else:
                     continue
@@ -285,6 +490,45 @@ def main():
         if back_to_search_prompt:
             continue
 
+
+def _select_episode_from_list(
+    fzf: FZFSelector,
+    db: DatabaseManager,
+    anime_title: str,
+    anime_url: str,
+    short_title: str,
+    episodes: List[EpisodeItem],
+    current_ep: int
+):
+    """Helper reutilizable para seleccionar un episodio desde la lista."""
+    anime_history = db.get_anime(anime_title, url=anime_url)
+    episode_options = _build_episode_options(episodes, anime_history)
+    while True:
+        sel = fzf.select(
+            episode_options,
+            prompt="  ❯ ",
+            header=f"{short_title} • Escribí nº para filtrar • ENTER: Ver • ESC: Volver",
+            border_label="Anime-CMD › Cambiar capítulo"
+        )
+        if not sel:
+            return None
+        p = sel.split("\t")
+        if len(p) > 1 and p[1] == "HEADER":
+            continue
+        if len(p) > 2 and p[2].isdigit():
+            picked_ep = int(p[2])
+            picked_pos = "00:00:00"
+            if (
+                anime_history
+                and str(anime_history.last_episode) == str(picked_ep)
+                and anime_history.progress
+                and anime_history.progress != "00:00:00"
+            ):
+                picked_pos = anime_history.progress
+            return picked_ep, p[1], picked_pos
+        return None
+
+
 def play_flow(
     anime_title: str,
     anime_url: str,
@@ -294,19 +538,32 @@ def play_flow(
     db: DatabaseManager,
     fzf: FZFSelector,
     player: MPVPlayer,
-    provider_reg: ProviderRegistry,
-    extractor_reg: ExtractorRegistry,
+    provider_reg,
+    extractor_reg,
     force_sub: bool,
     episodes: Optional[List[EpisodeItem]] = None,
     initial_ep_url: Optional[str] = None,
     secret_mode: bool = False
 ):
+    # Detectar URLs de servidores antiguos que ya cerraron definitivamente y limpiar esa fila rota
+    if "animeonline.ninja" in (anime_url or "").lower():
+        print_warn("Esta entrada del historial apuntaba al servidor cerrado 'animeonline.ninja'. La elimino del historial para que puedas buscarla en Latanime o Anime Ninja.")
+        try:
+            db.delete_anime(anime_title, url=anime_url)
+        except Exception:
+            pass
+        try:
+            input(f"{GRAY}Presiona ENTER para buscar...{RESET}")
+        except Exception:
+            pass
+        return "SEARCH"
+
     prov = provider_reg.get(provider_id)
     if not prov:
         print_error(f"Proveedor '{provider_id}' no disponible.")
-        return
+        return "SEARCH"
 
-    # Si venimos de reanudar (-c o quick-resume), cargar episodios si no fueron provistos
+    # Si venimos de reanudar (-r, historial o quick-resume), cargar episodios si no fueron provistos
     if not episodes:
         print_info(f"Cargando capítulos de '{anime_title}'...")
         episodes = prov.get_episodes(anime_url)
@@ -318,105 +575,70 @@ def play_flow(
             if not ep.is_season_header and ep.number.isdigit():
                 ep_map[int(ep.number)] = ep
 
-    current_ep = int(episode_num) if episode_num.isdigit() else 1
-    current_pos = start_pos
+    current_ep = int(episode_num) if str(episode_num).isdigit() else 1
+    current_pos = start_pos or "00:00:00"
     current_ep_url = initial_ep_url
 
     while True:
-        # Resolver URL del capítulo actual
         if current_ep_url:
             target_url = current_ep_url
-            current_ep_url = None  # Consumido para la primera iteración
+            current_ep_url = None
         elif current_ep in ep_map:
             target_url = ep_map[current_ep].url
         else:
             target_url = anime_url
 
         pref_audio = "sub" if force_sub else "latino"
-        print_info(f"Obteniendo transmisión para {anime_title} - Capítulo {current_ep}...")
+        pos_note = f" desde {current_pos}" if (current_pos and current_pos != "00:00:00") else ""
+        print_info(f"Obteniendo transmisión para {anime_title} - Capítulo {current_ep}{pos_note}...")
 
         embeds = prov.get_embed_urls(target_url, pref_audio=pref_audio, episode_num=current_ep)
-        stream_sources = extractor_reg.resolve_candidates(embeds)
-
-        short_title = (anime_title[:24] + "...") if len(anime_title) > 27 else anime_title
-
-        if not stream_sources:
-            print_error(f"No se pudo extraer una fuente de reproducción activa para el capítulo {current_ep}.")
-            action = fzf.select(
-                ["🔄 Reintentar este capítulo", "📋 Cambiar capítulo", "❌ Salir"],
-                prompt="  ❯ ",
-                header=f"{short_title} Error • ↑/↓/TAB: Elegir • ENTER: Aceptar"
-            )
-            if action and "Reintentar" in action:
-                continue
-            elif action and "Cambiar" in action and episodes:
-                anime_history = db.get_anime(anime_title)
-                last_ep = str(current_ep) or (anime_history.last_episode if anime_history else None)
-                episode_options = [ep.format_menu_line(current_watched_ep=last_ep) for ep in episodes]
-                while True:
-                    sel = fzf.select(
-                        episode_options,
-                        prompt="  ❯ ",
-                        header=f"{short_title} • ↑/↓/TAB: Navegar • ENTER: Ver • ESC: Salir"
-                    )
-                    if not sel:
-                        break
-                    p = sel.split("\t")
-                    if len(p) > 1 and p[1] == "HEADER":
-                        continue
-                    if len(p) > 2 and p[2].isdigit():
-                        current_ep = int(p[2])
-                        current_ep_url = p[1]
-                        current_pos = "00:00:00"
-                        break
-                continue
-            break
+        short_title = (anime_title[:28] + "...") if len(anime_title) > 31 else anime_title
 
         media_title = f"{anime_title} - Capítulo {current_ep}"
         playback_success = False
+        attempted_any = False
         final_pos = current_pos or "00:00:00"
+        final_exit_code = 0
 
-        for idx, stream_source in enumerate(stream_sources):
-            print_info(f"Iniciando reproducción con MPV ({stream_source.server_name})...")
+        # Resolución progresiva: abre MPV en cuanto el primer servidor responde
+        stream_iter = extractor_reg.iter_resolved_candidates(embeds)
+        try:
+            for stream_source in stream_iter:
+                attempted_any = True
+                print_info(f"Iniciando reproducción con MPV ({stream_source.server_name})...")
 
-            # Registrar de inmediato en la base de datos para que figure como último visto
-            try:
-                is_sec = bool(secret_mode or provider_id == "secret")
-                db.save_progress(HistoryEntry(
-                    anime_title=anime_title,
-                    url=anime_url,
-                    provider=provider_id,
-                    last_episode=str(current_ep),
-                    progress=current_pos or "00:00:00",
-                    is_secret=is_sec
-                ), is_secret=is_sec)
-            except Exception:
-                pass
+                exit_code, last_pos, elapsed = player.play(
+                    stream_url=stream_source.stream_url,
+                    media_title=media_title,
+                    start_pos=current_pos,
+                    referer=stream_source.referer
+                )
+                final_pos = last_pos
+                final_exit_code = exit_code
 
-            exit_code, last_pos, elapsed = player.play(
-                stream_url=stream_source.stream_url,
-                media_title=media_title,
-                start_pos=current_pos,
-                referer=stream_source.referer
-            )
-            final_pos = last_pos
-
-            # Si MPV falló en menos de 4 segundos con código de salida != 0, failover al siguiente servidor
-            if exit_code != 0 and elapsed < 4:
-                remaining = len(stream_sources) - idx - 1
-                if remaining > 0:
-                    print_warning(
-                        f"El servidor '{stream_source.server_name}' falló al reproducir. Probando servidor alternativo ({remaining} restante(s))..."
+                # Si MPV falló en menos de 4 segundos con exit code != 0, probar siguiente servidor sin ensuciar historial
+                if exit_code != 0 and elapsed < 4:
+                    print_warn(
+                        f"El servidor '{stream_source.server_name}' falló al reproducir. Probando servidor alternativo..."
                     )
                     continue
                 else:
-                    print_error(f"El servidor '{stream_source.server_name}' falló al reproducir.")
-            else:
-                playback_success = True
-                break
+                    playback_success = True
+                    break
+        finally:
+            if hasattr(stream_iter, "close"):
+                try:
+                    stream_iter.close()
+                except Exception:
+                    pass
 
         if not playback_success:
-            print_error(f"No se pudo reproducir el capítulo {current_ep} con ninguno de los servidores encontrados.")
+            if not attempted_any:
+                print_error(f"No se encontró una fuente de reproducción activa para el capítulo {current_ep}.")
+            else:
+                print_error(f"No se pudo reproducir el capítulo {current_ep} con ninguno de los servidores encontrados.")
+
             action = fzf.select(
                 [
                     "🔄 Reintentar este capítulo",
@@ -425,7 +647,9 @@ def play_flow(
                     "❌ Salir"
                 ],
                 prompt="  ❯ ",
-                header=f"{short_title} Error • ↑/↓/TAB: Elegir • ENTER: Aceptar • ESC: Volver"
+                height="35%",
+                header=f"{short_title} Error • ENTER: Aceptar • ESC: Volver",
+                border_label="Anime-CMD › Error de reproducción"
             )
             if not action:
                 return "BACK"
@@ -437,37 +661,38 @@ def play_flow(
             elif "Reintentar" in action:
                 continue
             elif "Cambiar capítulo" in action and episodes:
-                anime_history = db.get_anime(anime_title)
-                last_ep = str(current_ep) or (anime_history.last_episode if anime_history else None)
-                episode_options = [ep.format_menu_line(current_watched_ep=last_ep) for ep in episodes]
-                while True:
-                    sel = fzf.select(
-                        episode_options,
-                        prompt="  ❯ ",
-                        header=f"{short_title} • ↑/↓/TAB: Navegar • ENTER: Ver • ESC: Volver"
-                    )
-                    if not sel:
-                        break
-                    p = sel.split("\t")
-                    if len(p) > 1 and p[1] == "HEADER":
-                        continue
-                    if len(p) > 2 and p[2].isdigit():
-                        current_ep = int(p[2])
-                        current_ep_url = p[1]
-                        current_pos = "00:00:00"
-                        break
+                picked = _select_episode_from_list(fzf, db, anime_title, anime_url, short_title, episodes, current_ep)
+                if picked:
+                    current_ep, current_ep_url, current_pos = picked
                 continue
             return "SEARCH"
 
-        # Actualizar historial de forma segura con la posición final
+        # Guardar progreso SOLO tras reproducción exitosa; avanzar al siguiente capítulo si se terminó
+        saved_ep = current_ep
+        saved_pos = final_pos or "00:00:00"
+        is_finished = False
+        try:
+            is_finished = (
+                final_exit_code == 0
+                and hasattr(player, "is_episode_finished")
+                and bool(player.is_episode_finished(saved_pos))
+            )
+        except Exception:
+            is_finished = False
+
+        if is_finished:
+            if not ep_map or (current_ep + 1) in ep_map:
+                saved_ep = current_ep + 1
+            saved_pos = "00:00:00"
+
         try:
             is_sec = bool(secret_mode or provider_id == "secret")
             db.save_progress(HistoryEntry(
                 anime_title=anime_title,
                 url=anime_url,
                 provider=provider_id,
-                last_episode=str(current_ep),
-                progress=final_pos,
+                last_episode=str(saved_ep),
+                progress=saved_pos,
                 is_secret=is_sec
             ), is_secret=is_sec)
         except Exception:
@@ -476,23 +701,29 @@ def play_flow(
         # Opciones posteriores a la reproducción
         next_ep = current_ep + 1
         prev_ep = current_ep - 1
-        actions = [f"▶ Siguiente (Capítulo {next_ep})"]
+        actions = []
+        if not ep_map or next_ep in ep_map:
+            actions.append(f"▶ Siguiente (Capítulo {next_ep})")
+        if not is_finished and saved_pos != "00:00:00":
+            actions.append(f"⏯ Continuar Capítulo {current_ep} ({saved_pos})")
         if prev_ep >= 1:
             actions.append(f"◀ Anterior (Capítulo {prev_ep})")
         actions.extend([
-            f"🔄 Repetir Capítulo {current_ep}",
+            f"🔄 Repetir Capítulo {current_ep} desde el inicio",
             "📋 Cambiar capítulo",
             "🔍 Buscar otro anime",
             "❌ Salir"
         ])
 
+        status_hint = "Capítulo completado" if is_finished else f"Pausado en {saved_pos}"
         action = fzf.select(
             actions,
             prompt="  ❯ ",
-            header=f"{short_title} Cap {current_ep} • ↑/↓/TAB: Elegir • ENTER: Aceptar • ESC: Volver"
+            height="45%",
+            header=f"{short_title} Cap {current_ep} ({status_hint}) • ENTER: Elegir • ESC: Volver",
+            border_label="Anime-CMD › Siguiente acción"
         )
         if not action:
-            # Presionó ESC -> volver a la lista de episodios / animes
             return "BACK"
         elif "Salir" in action:
             print("¡Hasta la próxima!")
@@ -502,31 +733,18 @@ def play_flow(
         elif "Siguiente" in action:
             current_ep = next_ep
             current_pos = "00:00:00"
+        elif "Continuar Capítulo" in action:
+            current_pos = saved_pos
         elif "Anterior" in action:
             current_ep = prev_ep
             current_pos = "00:00:00"
         elif "Repetir" in action:
             current_pos = "00:00:00"
         elif "Cambiar capítulo" in action and episodes:
-            anime_history = db.get_anime(anime_title)
-            last_ep = str(current_ep) or (anime_history.last_episode if anime_history else None)
-            episode_options = [ep.format_menu_line(current_watched_ep=last_ep) for ep in episodes]
-            while True:
-                sel = fzf.select(
-                    episode_options,
-                    prompt="  ❯ ",
-                    header=f"{short_title} • ↑/↓/TAB: Navegar • ENTER: Ver • ESC: Volver"
-                )
-                if not sel:
-                    break
-                p = sel.split("\t")
-                if len(p) > 1 and p[1] == "HEADER":
-                    continue
-                if len(p) > 2 and p[2].isdigit():
-                    current_ep = int(p[2])
-                    current_ep_url = p[1]
-                    current_pos = "00:00:00"
-                    break
+            picked = _select_episode_from_list(fzf, db, anime_title, anime_url, short_title, episodes, current_ep)
+            if picked:
+                current_ep, current_ep_url, current_pos = picked
+
 
 if __name__ == "__main__":
     main()

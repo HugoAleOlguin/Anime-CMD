@@ -219,5 +219,42 @@ class TestDatabase(unittest.TestCase):
             self.assertIsNotNone(db.get_last_watched(include_secret=True))
             self.assertEqual(db.get_last_watched(include_secret=True).anime_title, "Solo Secreto")
 
+    def test_save_progress_deduplicates_legacy_rows_and_delete_works(self):
+        """save_progress debe eliminar duplicados previos y delete_anime/purge_dead_entries deben limpiar."""
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_file = Path(tmpdir) / "dup_history.db"
+            db = DatabaseManager(db_path=db_file)
+
+            # Inyectar duplicados manualmente (como bases antiguas sin UNIQUE)
+            conn = sqlite3.connect(str(db_file))
+            conn.execute("INSERT INTO animes (anime, url, provider, last_cap, progress, is_secret) VALUES ('Naruto Latino', 'https://latanime.org/anime/naruto-latino', 'latanime', '1', '00:01:00', 0)")
+            conn.execute("INSERT INTO animes (anime, url, provider, last_cap, progress, is_secret) VALUES ('naruto latino', 'https://latanime.org/anime/naruto-latino', 'latanime', '3', '00:05:00', 0)")
+            conn.execute("INSERT INTO animes (anime, url, provider, last_cap, progress, is_secret) VALUES ('Dead Anime', 'https://ww4.animeonline.ninja/online/dead/', 'animeonline', '10', '00:02:00', 0)")
+            conn.commit()
+            conn.close()
+
+            # Al actualizar Naruto Latino, debe quedar 1 sola fila para Naruto Latino
+            db.save_progress(HistoryEntry(
+                anime_title="Naruto Latino",
+                url="https://latanime.org/anime/naruto-latino",
+                provider="latanime",
+                last_episode="4",
+                progress="00:12:00"
+            ))
+            all_rows = db.get_all_history()
+            naruto_rows = [r for r in all_rows if r.anime_title.lower() == "naruto latino"]
+            self.assertEqual(len(naruto_rows), 1)
+            self.assertEqual(naruto_rows[0].last_episode, "4")
+
+            # Purgar dominios muertos
+            purged = db.purge_dead_entries()
+            self.assertEqual(purged, 1)
+            self.assertEqual(len(db.get_all_history()), 1)
+
+            # Borrar un anime individual
+            self.assertTrue(db.delete_anime("Naruto Latino"))
+            self.assertEqual(len(db.get_all_history()), 0)
+
 if __name__ == "__main__":
     unittest.main()

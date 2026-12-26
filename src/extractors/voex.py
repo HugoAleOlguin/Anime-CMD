@@ -16,6 +16,15 @@ class VoeExtractor(BaseExtractor):
         if not html:
             return None
 
+        # Voe suele redirigir por JS a un dominio CDN rotativo
+        m_redir = re.search(r'window\.location\.href\s*=\s*["\'](https?://[^\'"]+)["\']', html)
+        if m_redir:
+            target = m_redir.group(1)
+            if target != url:
+                html2 = fetch_embed_html(target, referer=url)
+                if html2:
+                    html = html2
+
         m = re.search(r'["\']hls["\']\s*:\s*["\'](https?://[^\'"]+)["\']', html)
         if m:
             return StreamSource(server_name=self.name, stream_url=m.group(1), referer="https://voe.sx/")

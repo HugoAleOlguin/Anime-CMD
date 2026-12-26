@@ -82,6 +82,51 @@ class TestExtractors(unittest.TestCase):
             self.assertIsNotNone(res)
             self.assertEqual(res.stream_url, "https://streamtape.com/stream.mp4")
 
+    def test_iter_resolved_candidates_yields_fast_before_slow(self):
+        import time
+        reg = ExtractorRegistry()
+        embeds = [
+            {"url": "https://www.mp4upload.com/embed-slow.html"},
+            {"url": "https://www.mp4upload.com/embed-fast.html"},
+        ]
+
+        def fake_resolve(url, referer=None, check_stream=True):
+            if "slow" in url:
+                time.sleep(1.0)
+                return StreamSource(server_name="Mp4upload", stream_url="https://cdn/slow.mp4")
+            return StreamSource(server_name="Mp4upload", stream_url="https://cdn/fast.mp4")
+
+        with patch.object(reg, "resolve", side_effect=fake_resolve):
+            t0 = time.perf_counter()
+            it = reg.iter_resolved_candidates(embeds, max_candidates=2, max_workers=2)
+            first = next(it)
+            dt_first = time.perf_counter() - t0
+            it.close()
+
+        self.assertEqual(first.stream_url, "https://cdn/fast.mp4")
+        # Debe entregar el primero casi al instante, sin esperar el segundo lento de 1.0s
+        self.assertLess(dt_first, 0.4)
+
+    def test_mp4upload_extracts_html5_video_src(self):
+        from src.extractors.mp4upload import Mp4uploadExtractor
+        ext = Mp4uploadExtractor()
+        html = (
+            '<script src="https://www.mp4upload.com/player/vjs10/player.js?4"></script>'
+            '<video src="https://a3.mp4upload.com:183/d/abc123/video.mp4" poster="https://a3.mp4upload.com/i/x.jpg"></video>'
+        )
+        with patch("src.extractors.mp4upload.fetch_embed_html", return_value=html):
+            res = ext.extract("https://www.mp4upload.com/embed-xyz.html")
+        self.assertIsNotNone(res)
+        self.assertEqual(res.stream_url, "https://a3.mp4upload.com:183/d/abc123/video.mp4")
+
+    def test_yourupload_rejects_novideo_placeholder(self):
+        from src.extractors.yourupload import YourUploadExtractor
+        ext = YourUploadExtractor()
+        html = "jwplayer().setup({ file: 'https://www.yourupload.com/embed/novideo.mp4' });"
+        with patch("src.extractors.yourupload.fetch_embed_html", return_value=html):
+            res = ext.extract("https://www.yourupload.com/embed/dead123")
+        self.assertIsNone(res)
+
     def test_provider_ssl_resilient_fallback(self):
         prov = DummyProvider()
         mock_resp = MagicMock()

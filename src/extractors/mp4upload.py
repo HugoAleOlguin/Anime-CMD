@@ -19,7 +19,7 @@ class Mp4uploadExtractor(BaseExtractor):
         if m:
             return StreamSource(server_name=self.name, stream_url=m.group(1), referer="https://www.mp4upload.com/")
 
-        m = re.search(r'src:\s*["\'](https?://[^\'"]+\.mp4[^\'"]*)["\']', html)
+        m = re.search(r'src\s*[:=]\s*["\'](https?://[^\'"]+\.mp4(?:[?#][^\'"]*)?)["\']', html)
         if m:
             return StreamSource(server_name=self.name, stream_url=m.group(1), referer="https://www.mp4upload.com/")
 

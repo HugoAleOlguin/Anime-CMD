@@ -9,7 +9,10 @@ class StreamwishExtractor(BaseExtractor):
 
     def matches(self, url: str) -> bool:
         u = url.lower()
-        return any(k in u for k in ["streamwish", "swdyu", "sfastwish", "wishfast", "wishembed", "strwish"])
+        return any(k in u for k in [
+            "streamwish", "swdyu", "sfastwish", "wishfast", "wishembed", "strwish",
+            "hgcloud", "luluvid", "luluvdo", "luplaylu"
+        ])
 
     def _unpack_packed_js(self, html: str) -> Optional[str]:
         m = re.search(

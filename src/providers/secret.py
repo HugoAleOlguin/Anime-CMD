@@ -7,25 +7,13 @@ from bs4 import BeautifulSoup
 from src.core.models import AnimeResult, EpisodeItem, AudioType
 from src.providers.base import BaseProvider
 
-try:
-    from curl_cffi import requests as cffi_requests
-except ImportError:
-    cffi_requests = None
-
 class SecretProvider(BaseProvider):
     name: str = "Secret"
     provider_id: str = "secret"
     base_url: str = "https://tiohentai.com"
 
     def _fetch(self, url: str) -> str:
-        if cffi_requests:
-            try:
-                resp = cffi_requests.get(url, impersonate="chrome124", timeout=10)
-                if resp.status_code == 200:
-                    return resp.text
-            except Exception:
-                pass
-        return self.fetch_html(url, referer=f"{self.base_url}/")
+        return self.fetch_html(url, timeout=5.0, referer=f"{self.base_url}/")
 
     def search(self, query: str, force_sub: bool = False) -> List[AnimeResult]:
         """Busca títulos en el catálogo alternativo."""

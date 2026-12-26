@@ -1,6 +1,6 @@
 #!/bin/bash
 # ==============================================================================
-# 🎬 Anime-CMD v1.7.0 - Instalador y Actualizador para Linux / macOS / Termux
+# 🎬 Anime-CMD v1.8.0 - Instalador y Actualizador para Linux / macOS / Termux
 # Repositorio: https://github.com/HugoAleOlguin/Anime-CMD
 # ==============================================================================
 
@@ -8,7 +8,7 @@ set -e
 
 echo ""
 echo -e "\033[0;36m==========================================================\033[0m"
-echo -e "\033[0;32m         🎬 Instalador Automático de Anime-CMD v1.7.0       \033[0m"
+echo -e "\033[0;32m         🎬 Instalador Automático de Anime-CMD v1.8.0       \033[0m"
 echo -e "\033[0;36m==========================================================\033[0m"
 echo ""
 
@@ -24,28 +24,26 @@ if [ -n "$PREFIX" ] && [[ "$PREFIX" == *com.termux* ]]; then
     # Android Termux
     pkg update -y
     pkg install -y mpv fzf python git
-    pip install --quiet beautifulsoup4 curl_cffi || true
+    pip install --quiet beautifulsoup4 || true
 elif command -v apt-get &>/dev/null; then
     # Debian / Ubuntu / Mint / PopOS
     sudo apt-get update -y
     sudo apt-get install -y mpv fzf python3 python3-pip git
-    pip3 install --quiet beautifulsoup4 curl_cffi --break-system-packages 2>/dev/null || pip install --quiet beautifulsoup4 curl_cffi 2>/dev/null || true
+    pip3 install --quiet beautifulsoup4 --break-system-packages 2>/dev/null || pip install --quiet beautifulsoup4 2>/dev/null || true
 elif command -v pacman &>/dev/null; then
     # Arch Linux / Manjaro
     sudo pacman -Sy --noconfirm mpv fzf python python-pip git python-beautifulsoup4 2>/dev/null || sudo pacman -Sy --noconfirm mpv fzf python python-pip git
-    pip install --quiet curl_cffi --break-system-packages 2>/dev/null || pip install --quiet curl_cffi 2>/dev/null || true
 elif command -v dnf &>/dev/null; then
     # Fedora / RHEL
     sudo dnf install -y mpv fzf python3 python3-pip git python3-beautifulsoup4 2>/dev/null || sudo dnf install -y mpv fzf python3 python3-pip git
-    pip3 install --quiet curl_cffi --break-system-packages 2>/dev/null || pip install --quiet curl_cffi 2>/dev/null || true
 elif command -v brew &>/dev/null; then
     # macOS Homebrew
     brew install mpv fzf python git
-    pip3 install --quiet beautifulsoup4 curl_cffi || true
+    pip3 install --quiet beautifulsoup4 || true
 fi
 
-# 3. Instalar código fuente y lanzador de Anime-CMD v1.7.0
-echo -e "\033[0;36m[3/4] 📥 Configurando Anime-CMD v1.7.0...\033[0m"
+# 3. Instalar código fuente y lanzador de Anime-CMD v1.8.0
+echo -e "\033[0;36m[3/4] 📥 Configurando Anime-CMD v1.8.0...\033[0m"
 
 APP_DIR="$HOME/.anime/app"
 mkdir -p "$APP_DIR"
@@ -99,7 +97,7 @@ fi
 
 echo ""
 echo -e "\033[0;32m==========================================================\033[0m"
-echo -e "\033[0;32m  ✨ ¡Instalación limpia de Anime-CMD v1.7.0 completada! ✨ \033[0m"
+echo -e "\033[0;32m  ✨ ¡Instalación limpia de Anime-CMD v1.8.0 completada! ✨ \033[0m"
 echo -e "\033[0;32m==========================================================\033[0m"
 echo ""
 echo -e "\033[0;36m👉 Escribe \033[1;33manime\033[0;36m en tu terminal para comenzar.\033[0m"

@@ -1,8 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_all
+"""Especificación PyInstaller ultra-ligera para Anime-CMD (sin curl_cffi ni librerías pesadas)."""
 
-datas = []
-binaries = []
 hiddenimports = [
     'src',
     'src.core',
@@ -12,10 +10,9 @@ hiddenimports = [
     'src.core.player',
     'src.providers',
     'src.providers.base',
-    'src.providers.animeonline',
+    'src.providers.latanime',
+    'src.providers.veranime',
     'src.providers.tioanime',
-    'src.providers.monoschinos',
-    'src.providers.jkanime',
     'src.providers.secret',
     'src.providers.registry',
     'src.extractors',
@@ -32,38 +29,53 @@ hiddenimports = [
     'src.ui.fzf',
     'src.ui.printer',
     'bs4',
-    'curl_cffi',
+    'soupsieve',
 ]
 
-# Recolectar datos y binarios de curl_cffi para evitar errores de certificados o librerías dinámicas
-try:
-    cffi_datas, cffi_binaries, cffi_hidden = collect_all('curl_cffi')
-    datas += cffi_datas
-    binaries += cffi_binaries
-    hiddenimports += cffi_hidden
-except Exception:
-    pass
-
-try:
-    bs4_datas, bs4_binaries, bs4_hidden = collect_all('bs4')
-    datas += bs4_datas
-    binaries += bs4_binaries
-    hiddenimports += bs4_hidden
-except Exception:
-    pass
+excludes = [
+    'curl_cffi',
+    'cffi',
+    'pycparser',
+    'tkinter',
+    '_tkinter',
+    'unittest',
+    'pydoc',
+    'doctest',
+    'xmlrpc',
+    'test',
+    'distutils',
+    'setuptools',
+    'pip',
+    'lxml',
+    'html5lib',
+    'chardet',
+    'charset_normalizer',
+    'numpy',
+    'scipy',
+    'pandas',
+    'matplotlib',
+    'PIL',
+    'PyQt5',
+    'PySide6',
+    'lib2to3',
+    'idlelib',
+    'turtledemo',
+    'ensurepip',
+    'venv',
+]
 
 block_cipher = None
 
 a = Analysis(
     ['../src/main.py'],
     pathex=['..'],
-    binaries=binaries,
-    datas=datas,
+    binaries=[],
+    datas=[],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=excludes,
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
@@ -83,7 +95,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=True,

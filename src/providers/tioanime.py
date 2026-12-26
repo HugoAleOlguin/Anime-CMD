@@ -14,41 +14,36 @@ class TioAnimeProvider(BaseProvider):
 
     def search(self, query: str, force_sub: bool = False) -> List[AnimeResult]:
         results = []
-        queries = [query]
-        if not force_sub and "latino" not in query.lower():
-            queries.append(query + " latino")
+        url = f"{self.base_url}/directorio?q=" + urllib.parse.quote(query)
+        html = self.fetch_html(url, timeout=4.5)
+        if not html:
+            return results
 
         seen = set()
-        for q in queries:
-            url = f"{self.base_url}/directorio?q=" + urllib.parse.quote(q)
-            html = self.fetch_html(url)
-            if not html:
+        soup = BeautifulSoup(html, "html.parser")
+        for item in soup.select(".anime article, article.anime, li.anime"):
+            a = item.find("a", href=True)
+            title_el = item.find(["h3", "h2", "span"], class_="title")
+            if not a or not title_el:
                 continue
 
-            soup = BeautifulSoup(html, "html.parser")
-            for item in soup.select(".anime article, article.anime, li.anime"):
-                a = item.find("a", href=True)
-                title_el = item.find(["h3", "h2", "span"], class_="title")
-                if not a or not title_el:
-                    continue
+            href = self.base_url + a["href"]
+            if href in seen:
+                continue
+            seen.add(href)
 
-                href = self.base_url + a["href"]
-                if href in seen:
-                    continue
-                seen.add(href)
+            title = title_el.get_text(strip=True)
+            is_lat = bool(re.search(r"latino", title, re.I) or re.search(r"-latino/?$", href, re.I))
+            is_cast = bool(re.search(r"castellano", title, re.I) or re.search(r"-castellano/?$", href, re.I))
 
-                title = title_el.get_text(strip=True)
-                is_lat = bool(re.search(r"latino", title, re.I) or re.search(r"-latino/?$", href, re.I))
-                is_cast = bool(re.search(r"castellano", title, re.I) or re.search(r"-castellano/?$", href, re.I))
-                
-                audio = AudioType.LATINO if is_lat else (AudioType.CASTELLANO if is_cast else AudioType.SUBTITULADO)
-                results.append(AnimeResult(
-                    title=title,
-                    url=href,
-                    provider_id=self.provider_id,
-                    provider_name=self.name,
-                    audio_type=audio
-                ))
+            audio = AudioType.LATINO if is_lat else (AudioType.CASTELLANO if is_cast else AudioType.SUBTITULADO)
+            results.append(AnimeResult(
+                title=title,
+                url=href,
+                provider_id=self.provider_id,
+                provider_name=self.name,
+                audio_type=audio
+            ))
         return results
 
     def get_episodes(self, anime_url: str) -> List[EpisodeItem]:
@@ -117,7 +112,7 @@ class TioAnimeProvider(BaseProvider):
             videos.sort(key=srv_score)
             embeds = []
             for item in videos:
-                if len(item) > 1:
+                if len(item) > 1 and "mega.nz" not in str(item[1]).lower():
                     embeds.append({
                         "server": str(item[0]),
                         "url": str(item[1]),

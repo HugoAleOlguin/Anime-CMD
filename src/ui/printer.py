@@ -48,11 +48,12 @@ def print_unified_card(entry: Optional[HistoryEntry] = None):
 
     action_label = "[ENTER] Reanudar" if entry else "[Escribe] Buscar"
     styled_shortcuts = (
-        f"  {GRAY}•{RESET} {CYAN}{action_label}{RESET}   "
-        f"{GRAY}•{RESET} {BLUE}[-c] Comandos{RESET}   "
+        f"  {GRAY}•{RESET} {CYAN}{action_label}{RESET} "
+        f"{GRAY}•{RESET} {GREEN}[h] Historial{RESET} "
+        f"{GRAY}•{RESET} {BLUE}[-c] Ayuda{RESET} "
         f"{GRAY}•{RESET} {GRAY}[Ctrl+C] Salir{RESET}"
     )
-    shortcuts_raw = f"  • {action_label}   • [-c] Comandos   • [Ctrl+C] Salir"
+    shortcuts_raw = f"  • {action_label} • [h] Historial • [-c] Ayuda • [Ctrl+C] Salir"
     print(f"{PURPLE}│{RESET}{styled_shortcuts}{' ' * max(0, width - len(shortcuts_raw))}{PURPLE}│{RESET}")
     print(border_bot)
     print()
@@ -85,16 +86,20 @@ def print_help():
     """Muestra la pantalla de ayuda estilizada."""
     print(f"\n    {CYAN}{BOLD}Uso:{RESET} {WHITE}anime [opciones] [búsqueda]{RESET}\n")
     print(f"    {PURPLE}{BOLD}Opciones y Comandos:{RESET}")
-    print(f"      {CYAN}-s, --sub{RESET}             Forzar versión en japonés subtitulada [SUB]")
-    print(f"      {CYAN}-c, -h, --help{RESET}        Ver todos los comandos y ayuda")
+    print(f"      {CYAN}-s, --sub{RESET}             Priorizar subtitulado japonés [SUB] (también en el prompt: -s naruto)")
+    print(f"      {CYAN}-H, --history{RESET}         Abrir gestor de historial (también escribiendo 'h' en el prompt)")
     print(f"      {CYAN}-r, --resume{RESET}          Reanudar directamente el último anime visto")
-    print(f"      {CYAN}-u, --update{RESET}          Actualizar Anime-CMD a la última versión")
+    print(f"      {CYAN}-c, -h, --help{RESET}        Ver todos los comandos y ayuda")
     print(f"      {CYAN}-v, --version{RESET}         Mostrar versión instalada\n")
+    print(f"    {PURPLE}{BOLD}Navegación en Menús:{RESET}")
+    print(f"      {GRAY}•{RESET} {CYAN}↑ / ↓ / TAB / PgUp / PgDn{RESET}  Moverse o saltar rápido en listas largas.")
+    print(f"      {GRAY}•{RESET} {CYAN}Escribir texto o número{RESET}    Filtrar resultados o capítulos al instante.")
+    print(f"      {GRAY}•{RESET} {CYAN}ENTER / ESC{RESET}                Elegir opción o volver un nivel atrás.\n")
     print(f"    {PURPLE}{BOLD}Características del motor v{VERSION}:{RESET}")
-    print(f"      {GRAY}•{RESET} {GREEN}Motor Multi-Proveedor:{RESET} Anime Online Ninja, TioAnime, MonosChinos, JKAnime.")
-    print(f"      {GRAY}•{RESET} {GREEN}Separadores de Temporada:{RESET} Títulos de capítulos y navegación inteligente.")
-    print(f"      {GRAY}•{RESET} {GREEN}Binario Autónomo:{RESET} Ejecución nativa sin dependencias de Python ni runtime.")
-    print(f"      {GRAY}•{RESET} {GREEN}Evasión de Señuelos:{RESET} Resolución concurrente de streams activos.\n")
+    print(f"      {GRAY}•{RESET} {GREEN}Audio Latino Prioritario:{RESET} Latanime + Anime Ninja ([LAT] primero, [SUB] respaldo).")
+    print(f"      {GRAY}•{RESET} {GREEN}Arranque y Streaming Veloz:{RESET} Resolución progresiva sin esperar servidores lentos.")
+    print(f"      {GRAY}•{RESET} {GREEN}Binario Ligero:{RESET} Ejecución nativa sin dependencias pesadas ni anuncios.")
+    print(f"      {GRAY}•{RESET} {GREEN}Navegación Completa:{RESET} Historial SQLite, temporadas y retorno con ESC.\n")
 
 def print_version():
     print(f"Anime-CMD {PURPLE}v{VERSION}{RESET} {GRAY}•{RESET} Motor Agregador Nativo")

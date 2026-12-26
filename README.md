@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🎬 Anime-CMD v1.7.0
+# 🎬 Anime-CMD v1.8.0
 
-**Buscá y mirá anime directamente en tu terminal, rápido, sin anuncios y con prioridad en Audio Latino.**
+**Buscá y mirá anime directamente en tu terminal, ultra-rápido, sin anuncios y con prioridad en Audio Latino.**
 
 [![Release](https://img.shields.io/github/v/release/HugoAleOlguin/Anime-CMD?color=blue&label=Versi%C3%B3n)](https://github.com/HugoAleOlguin/Anime-CMD/releases/latest)
 [![Platform](https://img.shields.io/badge/Plataforma-Windows%20%7C%20Linux%20%7C%20macOS-green.svg)]()
@@ -10,8 +10,8 @@
 
 <br/>
 
-[**📥 Descargar anime.exe para Windows (v1.7.0)**](https://github.com/HugoAleOlguin/Anime-CMD/releases/latest/download/anime.exe)  
-*(Ejecutable independiente listo para usar, no requiere Python ni configuraciones)*
+[**📥 Descargar anime.exe para Windows (v1.8.0 — 10.4 MB)**](https://github.com/HugoAleOlguin/Anime-CMD/releases/latest/download/anime.exe)  
+*(Ejecutable independiente liviano listo para usar, no requiere Python ni configuraciones)*
 
 </div>
 
@@ -45,36 +45,37 @@ curl -sL is.gd/animecmdsh | bash
 ## 🎮 Modo de uso
 
 ```bash
-# Modo interactivo general (Búsqueda multi-servidor y reanudación automática)
+# Modo interactivo general (Audio Latino prioritario, búsqueda inteligente e historial)
 anime
 
-# Buscar un anime directamente
+# Buscar un anime directamente (soporta alias como rezero, jjk, aot, hxh, demon slayer)
 anime dragon ball
-anime naruto shippuden
+anime rezero
 anime jujutsu kaisen
 
-# Continuar viendo el último anime donde lo dejaste
-anime -c
+# Abrir el gestor de historial (ver, reanudar o borrar entradas)
+anime -H
 
-# Forzar búsqueda de versiones subtituladas en japonés
+# Reanudar directamente el último anime donde lo dejaste
+anime -r
+
+# Priorizar versiones subtituladas en japonés [SUB] (también funciona escribiendo "-s naruto" dentro del menú)
 anime shingeki no kyojin -s
 
 # Ver versión instalada y ayuda
 anime --version
-anime --help
-
-# Actualizar a la última versión
-anime --update
+anime -c
 ```
 
 ---
 
-## ⚡ ¿Por qué Anime-CMD?
+## ⚡ ¿Por qué Anime-CMD v1.8.0?
 
-- 🔊 **Prioridad Audio Latino (`[LAT]`):** Encuentra primero versiones dobladas al español latino, con opción de audio castellano (`[CAST]`) o subtitulado (`[SUB]`).
-- 🌐 **Agregador Multi-Servidor:** Busca en simultáneo en AnimeOnline, TioAnime, MonosChinos y JKAnime, combinando opciones repetidas en un menú limpio.
-- 🚀 **Cero Publicidad y Reproducción Instantánea:** Extrae y reproduce el stream directo en alta calidad sin ventanas emergentes ni acortadores molestos.
-- 🕒 **Memoria Inteligente:** Guarda automáticamente por qué minuto y capítulo vas en una base local para que sigas donde te quedaste.
+- 🔊 **Audio Latino Prioritario (`[LAT]` / `[LAT+]`):** Muestra primero doblaje latino desde **Latanime** y **Anime Ninja**, con respaldo subtitulado (`[SUB]`) de **TioAnime**.
+- 🚀 **Ultra-Rápido y Liviano:** Búsquedas en **< 0.8s**, resolución progresiva de streams (abre MPV apenas responde el primer servidor válido) y binario ligero de **~10.4 MB** sin dependencias pesadas.
+- 🧠 **Búsqueda Inteligente:** Reconoce abreviaturas y títulos sin puntuación (`rezero` → `Re:Zero`, `jjk`, `aot`, `hxh`, `dandadan`, `demon slayer`, etc.).
+- 🕒 **Historial Confiable:** Retoma el minuto exacto, avanza automáticamente al capítulo siguiente cuando terminás uno, no ensucia el historial si un servidor falla y tiene gestor interactivo (`h` / `-H`).
+- 🧭 **Navegación Fluida:** Atajo directo `⚡ Continuar Cap. XX`, `PgUp`/`PgDn` para listas largas, breadcrumbs y retorno limpio con `ESC` en todos los menús.
 
 ---
 

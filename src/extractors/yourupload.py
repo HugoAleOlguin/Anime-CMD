@@ -16,11 +16,11 @@ class YourUploadExtractor(BaseExtractor):
             return None
 
         m = re.search(r'file:\s*["\'](https?://[^\'"]+\.mp4[^\'"]*)["\']', html)
-        if m:
+        if m and "novideo.mp4" not in m.group(1).lower():
             return StreamSource(server_name=self.name, stream_url=m.group(1), referer="https://www.yourupload.com/")
 
         m = re.search(r'data-url=["\']([^"\']+\.mp4[^"\']*)["\']', html)
-        if m:
+        if m and "novideo.mp4" not in m.group(1).lower():
             return StreamSource(server_name=self.name, stream_url=m.group(1), referer="https://www.yourupload.com/")
 
         return None

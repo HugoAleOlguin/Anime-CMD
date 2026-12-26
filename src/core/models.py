@@ -9,6 +9,7 @@ from src.ui.theme import (
 
 class AudioType(Enum):
     LATINO = "[LAT]"
+    MULTI = "[LAT+]"
     CASTELLANO = "[CAST]"
     SUBTITULADO = "[SUB]"
 
@@ -37,6 +38,8 @@ class AnimeResult:
         """Formatea la línea con columnas coloreadas y envía el título limpio en la 4ta columna."""
         if self.audio_type == AudioType.LATINO:
             tag_str = f"{GREEN}[LAT] {RESET}"
+        elif self.audio_type == AudioType.MULTI:
+            tag_str = f"{CYAN}[LAT+]{RESET}"
         elif self.audio_type == AudioType.CASTELLANO:
             tag_str = f"{BLUE}[CAST]{RESET}"
         else:
@@ -58,7 +61,11 @@ class EpisodeItem:
     season: Optional[str] = None
     is_season_header: bool = False
 
-    def format_menu_line(self, current_watched_ep: Optional[str] = None) -> str:
+    def format_menu_line(
+        self,
+        current_watched_ep: Optional[str] = None,
+        watched_progress: Optional[str] = None
+    ) -> str:
         """Formatea la línea del episodio con números alineados, títulos limpios y separadores llamativos."""
         if self.is_season_header:
             s_name = self.title.upper()
@@ -95,7 +102,12 @@ class EpisodeItem:
             elif "especial" in s_clean.lower():
                 season_badge = f"{CYAN}[ESP]{RESET} "
 
-        watched_badge = f"  {GREEN}{BOLD}★ [Último Visto]{RESET}" if (current_watched_ep and str(current_watched_ep) == str(self.number)) else ""
+        watched_badge = ""
+        if current_watched_ep and str(current_watched_ep) == str(self.number):
+            if watched_progress and watched_progress != "00:00:00":
+                watched_badge = f"  {GREEN}{BOLD}★ [Último Visto • {watched_progress}]{RESET}"
+            else:
+                watched_badge = f"  {GREEN}{BOLD}★ [Último Visto]{RESET}"
         display_part = f"  {CYAN}▶{RESET} {season_badge}{BOLD}{WHITE}Cap. {num_padded}{RESET}  {GRAY}│{RESET}  {WHITE}{disp_title}{RESET}{watched_badge}"
         return f"{display_part}\t{self.url}\t{self.number}\t{disp_title}"
 
@@ -114,3 +126,24 @@ class HistoryEntry:
     last_episode: str
     progress: str = "00:00:00"
     servers_data: Optional[str] = None
+
+    def format_menu_line(self) -> str:
+        """Formatea la entrada del historial para el selector FZF."""
+        ep_num = f"{int(self.last_episode):02d}" if str(self.last_episode).isdigit() and int(self.last_episode) < 100 else str(self.last_episode)
+        prov_color = PROVIDER_COLORS.get(self.provider, GRAY)
+        prov_names = {
+            "latanime": "Latanime",
+            "veranime": "Anime Ninja",
+            "tioanime": "TioAnime",
+            "animeonline": "AnimeOnline*",
+            "secret": "Secret",
+        }
+        prov_label = prov_names.get(self.provider, self.provider or "?")
+        pos_str = self.progress if (self.progress and self.progress != "00:00:00") else "Inicio"
+        display = (
+            f"  {CYAN}▶{RESET} {BOLD}{WHITE}{self.anime_title:<38}{RESET}  "
+            f"{GRAY}│{RESET}  {GREEN}Cap. {ep_num:<3}{RESET}  "
+            f"{GRAY}│{RESET}  {GRAY}{pos_str:<8}{RESET}  "
+            f"{GRAY}│{RESET}  {prov_color}{prov_label}{RESET}"
+        )
+        return f"{display}\t{self.url}\t{self.provider}\t{self.anime_title}\t{self.last_episode}\t{self.progress}"

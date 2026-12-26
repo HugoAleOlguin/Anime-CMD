@@ -1,5 +1,5 @@
-# ==============================================================================
-# Anime-CMD v1.7.0 - Instalador y Actualizador Automatico para Windows
+﻿# ==============================================================================
+# Anime-CMD v1.8.0 - Instalador y Actualizador Automatico para Windows
 # Repositorio: https://github.com/HugoAleOlguin/Anime-CMD
 # ==============================================================================
 
@@ -9,7 +9,7 @@ $ProgressPreference = "SilentlyContinue"
 
 Write-Host ""
 Write-Host "==========================================================" -ForegroundColor Green
-Write-Host "         Instalador Automatico de Anime-CMD v1.7.0        " -ForegroundColor Green
+Write-Host "         Instalador Automatico de Anime-CMD v1.8.0        " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green
 Write-Host ""
 
@@ -19,6 +19,9 @@ $installDir = "$HOME\.anime"
 # 1. Limpieza de instalaciones anteriores y conflictos
 # ------------------------------------------------------------------------------
 Write-Host "[1/4] Preparando entorno limpio..." -ForegroundColor Green
+
+# Cerrar instancias previas de anime.exe para poder actualizar sin bloqueo de archivo
+Get-Process -Name anime -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 $oldPaths = @(
     "$HOME\ani-es",
@@ -175,7 +178,7 @@ function Find-FzfExe {
 # 3. Obtener Anime-CMD (Prioridad: Binario nativo standalone sin dependencias)
 # ------------------------------------------------------------------------------
 Write-Host ""
-Write-Host "[2/4] Configurando Anime-CMD v1.7.0..." -ForegroundColor Green
+Write-Host "[2/4] Configurando Anime-CMD v1.8.0..." -ForegroundColor Green
 
 $isStandalone = $false
 $hasLocalSource = $false
@@ -209,7 +212,7 @@ if ($hasLocalSource) {
     $releaseExeUrl = "https://github.com/HugoAleOlguin/Anime-CMD/releases/latest/download/anime.exe"
     try {
         Invoke-WebRequest -Uri $releaseExeUrl -OutFile "$installDir\anime.exe" -UseBasicParsing -TimeoutSec 45
-        if ((Test-Path "$installDir\anime.exe") -and (Get-Item "$installDir\anime.exe").Length -gt 5000000) {
+        if ((Test-Path "$installDir\anime.exe") -and (Get-Item "$installDir\anime.exe").Length -gt 2000000) {
             $isStandalone = $true
             Write-Host "  [OK] Binario standalone anime.exe descargado con exito." -ForegroundColor Green
         } else {
@@ -334,7 +337,9 @@ if (!$isStandalone -and (Test-Path "$installDir\src\main.py")) {
         & winget install --id Python.Python.3.12 -e --source winget --accept-package-agreements --accept-source-agreements --silent
     }
     if (Get-Command pip -ErrorAction SilentlyContinue) {
-        & pip install --quiet beautifulsoup4 curl_cffi 2>&1 | Out-Null
+        & pip install --quiet beautifulsoup4 2>&1 | Out-Null
+    } elseif (Get-Command py -ErrorAction SilentlyContinue) {
+        & py -3 -m pip install --quiet beautifulsoup4 2>&1 | Out-Null
     }
 }
 
@@ -355,7 +360,12 @@ $cmdLines = @(
     ")",
     "",
     "if exist `"%~dp0src\main.py`" (",
-    "    python `"%~dp0src\main.py`" %*",
+    "    where python >nul 2>&1",
+    "    if not errorlevel 1 (",
+    "        python `"%~dp0src\main.py`" %*",
+    "        exit /b %ERRORLEVEL%",
+    "    )",
+    "    py -3 `"%~dp0src\main.py`" %*",
     "    exit /b %ERRORLEVEL%",
     ")",
     "",
@@ -399,7 +409,7 @@ Write-Host "  [OK] $installDir configurado con maxima prioridad en PATH." -Foreg
 
 Write-Host ""
 Write-Host "==========================================================" -ForegroundColor Green
-Write-Host "  Instalacion limpia de Anime-CMD v1.7.0 completada!      " -ForegroundColor Green
+Write-Host "  Instalacion limpia de Anime-CMD v1.8.0 completada!      " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "Abre una nueva ventana de terminal (CMD o PowerShell) y ejecuta:" -ForegroundColor Green

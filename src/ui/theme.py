@@ -22,7 +22,9 @@ TAG_SUB = f"{ORANGE}[SUB]{RESET}"
 
 # Colores de identidad de cada proveedor
 PROVIDER_COLORS = {
-    "animeonline": "\033[38;2;255;158;100m",  # Naranja / Ámbar
+    "latanime": "\033[38;2;158;206;106m",     # Verde Lima / Esmeralda
+    "veranime": "\033[38;2;255;158;100m",     # Naranja / Ámbar (Anime Ninja)
+    "animeonline": "\033[38;2;255;158;100m",  # Alias retrocompatible
     "tioanime": "\033[38;2;187;154;247m",     # Magenta / Púrpura
     "jkanime": "\033[38;2;125;207;255m",      # Cyan / Celeste
     "monoschinos": "\033[38;2;224;175;104m",  # Amarillo / Dorado
@@ -40,6 +42,6 @@ FZF_THEME_ARGS = [
     "--highlight-line",
     "--pointer=▶ ",
     "--marker=✓ ",
-    "--bind=down:down,up:up,tab:down,btab:up,shift-tab:up,ctrl-j:down,ctrl-k:up,ctrl-n:down,ctrl-p:up",
+    "--bind=down:down,up:up,tab:down,btab:up,shift-tab:up,ctrl-j:down,ctrl-k:up,ctrl-n:down,ctrl-p:up,pgup:page-up,pgdn:page-down",
     "--color=fg:#c0caf5,bg:-1,hl:#ff9e64,fg+:#ffffff,bg+:#2d3f76,hl+:#7aa2f7,pointer:#7dcfff,info:#7aa2f7,prompt:#bb9af7,header:#9ece6a,border:#565f89"
 ]

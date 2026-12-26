@@ -1,7 +1,7 @@
 """Registro y resolutor automático de enlaces de streaming."""
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import List, Optional
+from typing import Iterator, List, Optional
 from src.extractors.base import BaseExtractor, verify_stream
 from src.extractors.streamtape import StreamtapeExtractor
 from src.extractors.streamwish import StreamwishExtractor
@@ -35,8 +35,8 @@ class ExtractorRegistry:
         if "smb:" in embed_lower or "file:" in embed_lower or embed_clean.startswith("\\\\") or "\\" in embed_clean:
             return None
 
-        # Si ya es un enlace directo mp4 o m3u8
-        if bool(re.search(r'\.(?:mp4|m3u8)(?:[?#]|$)', embed_clean.lower())):
+        # Si ya es un enlace directo mp4 o m3u8 (incluyendo endpoints /m3u8/)
+        if bool(re.search(r'(?:\.(?:mp4|m3u8)(?:[?#]|$)|/m3u8/[a-zA-Z0-9]+)', embed_clean.lower())):
             if not check_stream or verify_stream(embed_clean, referer=referer):
                 return StreamSource(server_name="direct", stream_url=embed_clean, referer=referer)
 
@@ -50,10 +50,67 @@ class ExtractorRegistry:
         # Fallback genérico para servidores que mpv soporta nativamente (ok.ru, filemoon, etc.)
         # Excluimos mega.nz ya que requiere cliente/claves propietarias y no es reproducible por ffmpeg/mpv
         u_lower = embed_clean.lower()
-        if any(k in u_lower for k in ["ok.ru", "filemoon", "vidhide", "doodstream", "uqload"]):
+        if any(k in u_lower for k in ["ok.ru", "filemoon", "vidhide", "doodstream", "uqload", "byse"]):
             return StreamSource(server_name="generic", stream_url=embed_clean, referer=referer)
 
         return None
+
+    def iter_resolved_candidates(
+        self,
+        embeds: List[dict],
+        max_candidates: int = 6,
+        max_workers: int = 4
+    ) -> Iterator[StreamSource]:
+        """
+        Generador progresivo: resuelve candidatos en paralelo y entrega CADA fuente válida
+        apenas responde, sin esperar a que terminen servidores lentos o caídos.
+        Al cerrarse (p. ej. tras reproducción exitosa), cancela los hilos pendientes.
+        """
+        if not embeds:
+            return
+
+        candidates = embeds[:max_candidates]
+        yielded_urls = set()
+        deferred_generics: List[StreamSource] = []
+
+        executor = ThreadPoolExecutor(max_workers=min(max_workers, len(candidates)))
+        try:
+            future_to_emb = {
+                executor.submit(self.resolve, emb.get("url", ""), emb.get("referer")): emb
+                for emb in candidates
+            }
+            try:
+                for future in as_completed(future_to_emb, timeout=4.5):
+                    try:
+                        res = future.result()
+                    except Exception:
+                        continue
+                    if not res or not res.stream_url or res.stream_url in yielded_urls:
+                        continue
+                    if res.server_name == "generic":
+                        # Guardar genéricos como respaldo si ningún extractor directo gana primero
+                        deferred_generics.append(res)
+                        continue
+                    yielded_urls.add(res.stream_url)
+                    yield res
+            except TimeoutError:
+                pass
+
+            # Si no bastaron los directos (o venció el presupuesto), entregar los genéricos ya listos
+            for gen in deferred_generics:
+                if gen.stream_url not in yielded_urls:
+                    yielded_urls.add(gen.stream_url)
+                    yield gen
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+        # Último respaldo: candidatos fuera de los primeros max_candidates
+        if len(embeds) > max_candidates:
+            for emb in embeds[max_candidates:]:
+                res = self.resolve(emb.get("url", ""), referer=emb.get("referer"))
+                if res and res.stream_url and res.stream_url not in yielded_urls:
+                    yielded_urls.add(res.stream_url)
+                    yield res
 
     def resolve_candidates(
         self,

@@ -2,10 +2,9 @@ import unittest
 import re
 from unittest.mock import patch, MagicMock
 from src.core.models import EpisodeItem, AudioType, AnimeResult, HistoryEntry
-from src.providers.animeonline import AnimeOnlineProvider
+from src.providers.latanime import LatanimeProvider
+from src.providers.veranime import VerAnimeProvider
 from src.providers.tioanime import TioAnimeProvider
-from src.providers.monoschinos import MonosChinosProvider
-from src.providers.jkanime import JKAnimeProvider
 from src.main import main
 
 class TestFlowLogic(unittest.TestCase):
@@ -40,10 +39,9 @@ class TestFlowLogic(unittest.TestCase):
 
     def test_providers_accept_episode_num(self):
         providers = [
-            AnimeOnlineProvider(),
+            LatanimeProvider(),
+            VerAnimeProvider(),
             TioAnimeProvider(),
-            MonosChinosProvider(),
-            JKAnimeProvider()
         ]
         for p in providers:
             import inspect
@@ -97,10 +95,10 @@ class TestFlowLogic(unittest.TestCase):
         mock_ext = MagicMock()
         mock_player = MagicMock()
 
-        # Simular stream resuelto y reproducción exitosa
-        mock_ext.resolve_candidates.return_value = [
+        # Simular stream resuelto progresivo y reproducción exitosa
+        mock_ext.iter_resolved_candidates.side_effect = lambda embeds: iter([
             StreamSource(server_name="TestServer", stream_url="https://test.com/v.mp4")
-        ]
+        ])
         mock_player.play.return_value = (0, "00:05:00", 120)
 
         mock_prov_reg = MagicMock()
@@ -178,6 +176,119 @@ class TestFlowLogic(unittest.TestCase):
 
         # Debe haber consultado el input 2 veces (la primera búsqueda con ESC y luego 'salir')
         self.assertEqual(mock_input.call_count, 2)
+
+    def test_play_flow_failover_uses_print_warn_and_switches_server(self):
+        """Verifica que el failover ante fallo rápido (<4s) no lance NameError y pruebe el 2do servidor."""
+        from src.main import play_flow
+        from src.core.models import StreamSource
+
+        mock_db = MagicMock()
+        mock_fzf = MagicMock()
+        mock_ext = MagicMock()
+        mock_player = MagicMock()
+        mock_prov_reg = MagicMock()
+        mock_prov = MagicMock()
+        mock_prov.get_embed_urls.return_value = [{"url": "http://s1"}, {"url": "http://s2"}]
+        mock_prov_reg.get.return_value = mock_prov
+
+        mock_ext.iter_resolved_candidates.return_value = iter([
+            StreamSource(server_name="DeadSrv", stream_url="https://dead.com/v.mp4"),
+            StreamSource(server_name="GoodSrv", stream_url="https://good.com/v.mp4"),
+        ])
+        # 1er servidor falla en 1s con código 2; 2do servidor reproduce bien
+        mock_player.play.side_effect = [(2, "00:00:00", 1), (0, "00:10:00", 600)]
+        mock_fzf.select.return_value = "❌ Salir"
+
+        res = play_flow(
+            anime_title="Naruto Latino",
+            anime_url="https://latanime.org/anime/naruto-latino",
+            provider_id="latanime",
+            episode_num="1",
+            start_pos="00:00:00",
+            db=mock_db,
+            fzf=mock_fzf,
+            player=mock_player,
+            provider_reg=mock_prov_reg,
+            extractor_reg=mock_ext,
+            force_sub=False,
+        )
+        self.assertEqual(res, "EXIT")
+        self.assertEqual(mock_player.play.call_count, 2)
+
+    def test_play_flow_does_not_save_history_when_all_servers_fail(self):
+        """Si todos los servidores fallan (<4s, exit!=0), NO debe corromper/guardar en el historial."""
+        from src.main import play_flow
+        from src.core.models import StreamSource
+
+        mock_db = MagicMock()
+        mock_fzf = MagicMock()
+        mock_ext = MagicMock()
+        mock_player = MagicMock()
+        mock_prov_reg = MagicMock()
+        mock_prov = MagicMock()
+        mock_prov.get_embed_urls.return_value = [{"url": "http://dead"}]
+        mock_prov_reg.get.return_value = mock_prov
+
+        mock_ext.iter_resolved_candidates.return_value = iter([
+            StreamSource(server_name="DeadSrv", stream_url="https://dead.com/v.mp4"),
+        ])
+        mock_player.play.return_value = (2, "00:00:00", 1)
+        mock_fzf.select.return_value = "❌ Salir"
+
+        res = play_flow(
+            anime_title="Naruto Latino",
+            anime_url="https://latanime.org/anime/naruto-latino",
+            provider_id="latanime",
+            episode_num="5",
+            start_pos="00:00:00",
+            db=mock_db,
+            fzf=mock_fzf,
+            player=mock_player,
+            provider_reg=mock_prov_reg,
+            extractor_reg=mock_ext,
+            force_sub=False,
+        )
+        self.assertEqual(res, "EXIT")
+        mock_db.save_progress.assert_not_called()
+
+    def test_play_flow_auto_advances_history_when_episode_finished(self):
+        """Si el capítulo terminó (>=92% o EOF), guarda el capítulo siguiente en 00:00:00."""
+        from src.main import play_flow
+        from src.core.models import StreamSource
+
+        mock_db = MagicMock()
+        mock_fzf = MagicMock()
+        mock_ext = MagicMock()
+        mock_player = MagicMock()
+        mock_prov_reg = MagicMock()
+        mock_prov = MagicMock()
+        mock_prov.get_embed_urls.return_value = [{"url": "http://ok"}]
+        mock_prov_reg.get.return_value = mock_prov
+
+        mock_ext.iter_resolved_candidates.return_value = iter([
+            StreamSource(server_name="Mp4upload", stream_url="https://cdn/v.mp4"),
+        ])
+        mock_player.play.return_value = (0, "00:23:30", 1400)
+        mock_player.is_episode_finished.return_value = True
+        mock_fzf.select.return_value = "❌ Salir"
+
+        play_flow(
+            anime_title="Naruto Latino",
+            anime_url="https://latanime.org/anime/naruto-latino",
+            provider_id="latanime",
+            episode_num="5",
+            start_pos="00:00:00",
+            db=mock_db,
+            fzf=mock_fzf,
+            player=mock_player,
+            provider_reg=mock_prov_reg,
+            extractor_reg=mock_ext,
+            force_sub=False,
+        )
+        mock_db.save_progress.assert_called_once()
+        saved_entry = mock_db.save_progress.call_args[0][0]
+        self.assertEqual(saved_entry.last_episode, "6")
+        self.assertEqual(saved_entry.progress, "00:00:00")
 
 if __name__ == "__main__":
     unittest.main()

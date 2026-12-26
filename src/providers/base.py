@@ -42,13 +42,40 @@ class BaseProvider(ABC):
         self.ssl_context = ssl.create_default_context(cafile=cafile) if cafile else ssl.create_default_context()
         self._insecure_ssl_context = _insecure_ssl_context
 
-    def fetch_html(self, url: str, timeout: int = 7, referer: Optional[str] = None) -> str:
+    def fetch_html(self, url: str, timeout: float = 5.0, referer: Optional[str] = None) -> str:
         """Realiza una petición HTTP GET segura y retorna el HTML como string con fallback SSL resiliente."""
         headers = dict(DEFAULT_HEADERS)
         if referer:
             headers["Referer"] = referer
         try:
             req = urllib.request.Request(url, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=timeout, context=self.ssl_context) as resp:
+                    return resp.read().decode("utf-8", errors="ignore")
+            except Exception as e:
+                if _is_ssl_error(e):
+                    with urllib.request.urlopen(req, timeout=timeout, context=self._insecure_ssl_context) as resp:
+                        return resp.read().decode("utf-8", errors="ignore")
+                return ""
+        except Exception:
+            return ""
+
+    def post_form(
+        self,
+        url: str,
+        data: dict,
+        timeout: float = 5.0,
+        referer: Optional[str] = None
+    ) -> str:
+        """Realiza una petición HTTP POST x-www-form-urlencoded con fallback SSL resiliente."""
+        headers = dict(DEFAULT_HEADERS)
+        headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
+        headers["X-Requested-With"] = "XMLHttpRequest"
+        if referer:
+            headers["Referer"] = referer
+        encoded = urllib.parse.urlencode(data).encode("utf-8")
+        try:
+            req = urllib.request.Request(url, data=encoded, headers=headers)
             try:
                 with urllib.request.urlopen(req, timeout=timeout, context=self.ssl_context) as resp:
                     return resp.read().decode("utf-8", errors="ignore")

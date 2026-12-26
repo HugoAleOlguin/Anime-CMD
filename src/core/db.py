@@ -3,11 +3,13 @@ import sqlite3
 import datetime
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional, List, Generator
+from typing import Optional, List, Generator, Tuple
 from src.core.config import DB_PATH
 from src.core.models import HistoryEntry
 
-# Compatibilidad para atributo is_secret en HistoryEntry sin modificar models.py
+DEAD_PROVIDER_DOMAINS: Tuple[str, ...] = ("animeonline.ninja",)
+
+# Compatibilidad para atributo is_secret en HistoryEntry sin modificar firma posicional
 if not hasattr(HistoryEntry, "is_secret") or getattr(HistoryEntry, "_patched_for_secret", False) is False:
     _orig_history_init = HistoryEntry.__init__
     def _patched_history_init(self, *args, is_secret: bool = False, **kwargs):
@@ -19,6 +21,7 @@ if not hasattr(HistoryEntry, "is_secret") or getattr(HistoryEntry, "_patched_for
     HistoryEntry.__init__ = _patched_history_init
     HistoryEntry.is_secret = False
     HistoryEntry._patched_for_secret = True
+
 
 class DatabaseManager:
     def __init__(self, db_path: Path = DB_PATH):
@@ -78,7 +81,7 @@ class DatabaseManager:
             conn.commit()
 
     def get_last_watched(self, include_secret: bool = False) -> Optional[HistoryEntry]:
-        """Obtiene el último anime visualizado para reanudar (-c) según fecha de actualización."""
+        """Obtiene el último anime visualizado para reanudar según fecha de actualización."""
         with self._connection() as conn:
             cursor = conn.cursor()
             query = """
@@ -103,21 +106,36 @@ class DatabaseManager:
                 is_secret=bool(row[6])
             )
 
-    def get_anime(self, anime_title: str) -> Optional[HistoryEntry]:
-        """Obtiene el registro de progreso de un anime específico por título."""
-        if not anime_title:
+    def get_anime(self, anime_title: str, url: Optional[str] = None) -> Optional[HistoryEntry]:
+        """Obtiene el registro de progreso de un anime por título o URL normalizada."""
+        if not anime_title and not url:
             return None
         with self._connection() as conn:
             cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT anime, url, provider, last_cap, progress, servers_data, is_secret
-                FROM animes
-                WHERE LOWER(TRIM(anime)) = LOWER(TRIM(?))
-                LIMIT 1
-                """,
-                (anime_title,)
-            )
+            if url:
+                norm_url = url.rstrip("/")
+                cursor.execute(
+                    """
+                    SELECT anime, url, provider, last_cap, progress, servers_data, is_secret
+                    FROM animes
+                    WHERE LOWER(TRIM(anime)) = LOWER(TRIM(?))
+                       OR RTRIM(LOWER(TRIM(url)), '/') = LOWER(?)
+                    ORDER BY updated_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (anime_title or "", norm_url)
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT anime, url, provider, last_cap, progress, servers_data, is_secret
+                    FROM animes
+                    WHERE LOWER(TRIM(anime)) = LOWER(TRIM(?))
+                    ORDER BY updated_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (anime_title,)
+                )
             row = cursor.fetchone()
             if not row:
                 return None
@@ -132,32 +150,60 @@ class DatabaseManager:
             )
 
     def save_progress(self, entry: HistoryEntry, is_secret: bool = False):
-        """Guarda o actualiza el progreso de un anime actualizando la marca temporal."""
+        """Guarda o actualiza el progreso de un anime, deduplicando filas antiguas."""
         now_str = datetime.datetime.now(datetime.timezone.utc).isoformat()
         is_secret_val = 1 if (is_secret or getattr(entry, "is_secret", False) or entry.provider == "secret") else 0
+        norm_url = (entry.url or "").rstrip("/")
+
         with self._connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT id, is_secret FROM animes WHERE LOWER(TRIM(anime)) = LOWER(TRIM(?))", (entry.anime_title,))
-            row = cursor.fetchone()
-            if row:
-                final_is_secret = 1 if (is_secret_val or (row[1] and int(row[1]) == 1)) else 0
+            if norm_url:
+                cursor.execute(
+                    """
+                    SELECT id, is_secret FROM animes
+                    WHERE LOWER(TRIM(anime)) = LOWER(TRIM(?))
+                       OR (url IS NOT NULL AND url != '' AND RTRIM(LOWER(TRIM(url)), '/') = LOWER(?))
+                    ORDER BY updated_at DESC, id DESC
+                    """,
+                    (entry.anime_title, norm_url)
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT id, is_secret FROM animes
+                    WHERE LOWER(TRIM(anime)) = LOWER(TRIM(?))
+                    ORDER BY updated_at DESC, id DESC
+                    """,
+                    (entry.anime_title,)
+                )
+            rows = cursor.fetchall()
+            if rows:
+                primary_id = rows[0][0]
+                any_secret = any(r[1] and int(r[1]) == 1 for r in rows)
+                final_is_secret = 1 if (is_secret_val or any_secret) else 0
                 cursor.execute(
                     """
                     UPDATE animes
-                    SET url = ?, provider = ?, last_cap = ?, progress = ?, servers_data = ?, updated_at = ?, is_secret = ?
+                    SET anime = ?, url = ?, provider = ?, last_cap = ?, progress = ?, servers_data = ?, updated_at = ?, is_secret = ?
                     WHERE id = ?
                     """,
                     (
+                        entry.anime_title,
                         entry.url,
                         entry.provider,
-                        entry.last_episode,
-                        entry.progress,
+                        str(entry.last_episode),
+                        entry.progress or "00:00:00",
                         entry.servers_data or "",
                         now_str,
                         final_is_secret,
-                        row[0]
+                        primary_id
                     )
                 )
+                # Eliminar duplicados heredados de esquemas antiguos sin UNIQUE
+                if len(rows) > 1:
+                    dup_ids = [r[0] for r in rows[1:]]
+                    placeholders = ",".join("?" for _ in dup_ids)
+                    cursor.execute(f"DELETE FROM animes WHERE id IN ({placeholders})", dup_ids)
             else:
                 cursor.execute(
                     """
@@ -168,14 +214,65 @@ class DatabaseManager:
                         entry.anime_title,
                         entry.url,
                         entry.provider,
-                        entry.last_episode,
-                        entry.progress,
+                        str(entry.last_episode),
+                        entry.progress or "00:00:00",
                         entry.servers_data or "",
                         now_str,
                         is_secret_val
                     )
                 )
             conn.commit()
+
+    def delete_anime(self, anime_title: str, url: Optional[str] = None) -> bool:
+        """Elimina un anime del historial por título o URL."""
+        if not anime_title and not url:
+            return False
+        with self._connection() as conn:
+            cursor = conn.cursor()
+            if url:
+                cursor.execute(
+                    """
+                    DELETE FROM animes
+                    WHERE LOWER(TRIM(anime)) = LOWER(TRIM(?))
+                       OR RTRIM(LOWER(TRIM(url)), '/') = LOWER(?)
+                    """,
+                    (anime_title or "", url.rstrip("/"))
+                )
+            else:
+                cursor.execute(
+                    "DELETE FROM animes WHERE LOWER(TRIM(anime)) = LOWER(TRIM(?))",
+                    (anime_title,)
+                )
+            deleted = cursor.rowcount > 0
+            conn.commit()
+            return deleted
+
+    def clear_history(self, include_secret: bool = False) -> int:
+        """Limpia el historial (aislando entradas secretas salvo que include_secret=True)."""
+        with self._connection() as conn:
+            cursor = conn.cursor()
+            if include_secret:
+                cursor.execute("DELETE FROM animes")
+            else:
+                cursor.execute(
+                    "DELETE FROM animes WHERE (is_secret = 0 OR is_secret IS NULL) AND (provider != 'secret' OR provider IS NULL)"
+                )
+            removed = cursor.rowcount
+            conn.commit()
+            return removed
+
+    def purge_dead_entries(self, dead_domains: Tuple[str, ...] = DEAD_PROVIDER_DOMAINS) -> int:
+        """Elimina entradas cuyo enlace apunta a dominios cerrados definitivamente."""
+        if not dead_domains:
+            return 0
+        with self._connection() as conn:
+            cursor = conn.cursor()
+            clauses = " OR ".join("LOWER(url) LIKE ?" for _ in dead_domains)
+            params = [f"%{d.lower()}%" for d in dead_domains]
+            cursor.execute(f"DELETE FROM animes WHERE {clauses}", params)
+            removed = cursor.rowcount
+            conn.commit()
+            return removed
 
     def get_all_history(self, limit: int = 50, include_secret: bool = False) -> List[HistoryEntry]:
         """Devuelve el historial ordenado por última visualización."""
