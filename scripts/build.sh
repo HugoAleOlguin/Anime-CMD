@@ -1,12 +1,7 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -e
-echo "Compilando Anime-CMD a binario autónomo para Linux/macOS..."
-python3 -m PyInstaller --clean --noconfirm build/anime.spec
-
-if [ -f "dist/anime" ]; then
-    chmod +x dist/anime
-    echo "[OK] Compilación completada con éxito en dist/anime"
-else
-    echo "[ERROR] No se encontró dist/anime"
-    exit 1
-fi
+echo "Compilando Anime-CMD (Go nativo ultra-ligero)..."
+mkdir -p dist
+go build -trimpath -ldflags="-s -w" -o dist/anime ./cmd/anime
+chmod +x dist/anime
+echo "[OK] Compilación completada en dist/anime ($(du -h dist/anime | cut -f1))"

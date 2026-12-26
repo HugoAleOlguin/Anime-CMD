@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🎬 Anime-CMD v1.8.0
+# 🎬 Anime-CMD v2.0.0
 
-**Buscá y mirá anime directamente en tu terminal, ultra-rápido, sin anuncios y con prioridad en Audio Latino.**
+**Buscá y mirá anime directamente en tu terminal: binario nativo en Go (`~7.5 MB`), arranque instantáneo (`< 0.03s`), sin anuncios y con Audio Latino prioritario.**
 
 [![Release](https://img.shields.io/github/v/release/HugoAleOlguin/Anime-CMD?color=blue&label=Versi%C3%B3n)](https://github.com/HugoAleOlguin/Anime-CMD/releases/latest)
 [![Platform](https://img.shields.io/badge/Plataforma-Windows%20%7C%20Linux%20%7C%20macOS-green.svg)]()
@@ -10,8 +10,8 @@
 
 <br/>
 
-[**📥 Descargar anime.exe para Windows (v1.8.0 — 10.4 MB)**](https://github.com/HugoAleOlguin/Anime-CMD/releases/latest/download/anime.exe)  
-*(Ejecutable independiente liviano listo para usar, no requiere Python ni configuraciones)*
+[**📥 Descargar anime.exe para Windows (v2.0.0 — 7.5 MB)**](https://github.com/HugoAleOlguin/Anime-CMD/releases/latest/download/anime.exe)  
+*(Un solo ejecutable nativo: no requiere Python, ni `fzf.exe`, ni configuraciones)*
 
 </div>
 
@@ -30,6 +30,7 @@ En **CMD (Símbolo del sistema)**:
 ```cmd
 powershell "irm is.gd/animecmd | iex"
 ```
+> Si tu PC ya tiene **MPV** o **VLC** instalado, el instalador descarga **solo `anime.exe` (~7.5 MB)** y termina en segundos. Si no tenés reproductor, descarga automáticamente la última versión portátil de MPV.
 
 ---
 
@@ -39,6 +40,7 @@ En tu terminal:
 ```bash
 curl -sL is.gd/animecmdsh | bash
 ```
+*(Descarga el binario nativo correspondiente a tu arquitectura sin necesitar Python ni `pip`)*
 
 ---
 
@@ -59,7 +61,7 @@ anime -H
 # Reanudar directamente el último anime donde lo dejaste
 anime -r
 
-# Priorizar versiones subtituladas en japonés [SUB] (también funciona escribiendo "-s naruto" dentro del menú)
+# Priorizar subtitulado japonés [SUB] (también escribiendo "-s naruto" dentro del menú)
 anime shingeki no kyojin -s
 
 # Ver versión instalada y ayuda
@@ -69,13 +71,14 @@ anime -c
 
 ---
 
-## ⚡ ¿Por qué Anime-CMD v1.8.0?
+## ⚡ ¿Por qué Anime-CMD v2.0.0?
 
+- 🪶 **Ultra-Liviano y Nativo (Go):** Un único ejecutable de **~7.5 MB** con arranque en **~27 ms** (100x más rápido que v1.7), **sin Python** y **sin `fzf.exe`**.
 - 🔊 **Audio Latino Prioritario (`[LAT]` / `[LAT+]`):** Muestra primero doblaje latino desde **Latanime** y **Anime Ninja**, con respaldo subtitulado (`[SUB]`) de **TioAnime**.
-- 🚀 **Ultra-Rápido y Liviano:** Búsquedas en **< 0.8s**, resolución progresiva de streams (abre MPV apenas responde el primer servidor válido) y binario ligero de **~10.4 MB** sin dependencias pesadas.
+- 🚀 **Streaming Progresivo:** Búsquedas en **< 0.8s** y resolución concurrente que abre **MPV** o **VLC** apenas responde el primer servidor válido.
 - 🧠 **Búsqueda Inteligente:** Reconoce abreviaturas y títulos sin puntuación (`rezero` → `Re:Zero`, `jjk`, `aot`, `hxh`, `dandadan`, `demon slayer`, etc.).
-- 🕒 **Historial Confiable:** Retoma el minuto exacto, avanza automáticamente al capítulo siguiente cuando terminás uno, no ensucia el historial si un servidor falla y tiene gestor interactivo (`h` / `-H`).
-- 🧭 **Navegación Fluida:** Atajo directo `⚡ Continuar Cap. XX`, `PgUp`/`PgDn` para listas largas, breadcrumbs y retorno limpio con `ESC` en todos los menús.
+- 🕒 **Historial Confiable:** Retoma el minuto exacto, avanza al capítulo siguiente al terminar, no guarda fallos de servidores caídos y suma gestor interactivo (`h` / `-H`).
+- 🧭 **Navegación TUI Integrada:** Selector interactivo Tokyo Night nativo con filtro en vivo, salto directo `⚡ Continuar Cap. XX`, `PgUp`/`PgDn`, breadcrumbs y retorno limpio con `ESC`.
 
 ---
 
@@ -94,14 +97,10 @@ anime -c
 
 ## 🗑️ Desinstalación limpia
 
-Si en algún momento querés borrarlo por completo sin dejar ningún rastro en tu sistema:
-
 - En **Windows (PowerShell)**:
   ```powershell
   Get-Process anime, mpv -EA SilentlyContinue | Stop-Process -Force; Remove-Item -Path "$HOME\.anime" -Recurse -Force -EA SilentlyContinue; $p=[Environment]::GetEnvironmentVariable("Path","User"); $np=($p -split ';' | ? { $_ -and $_ -ne "$HOME\.anime" -and $_ -ne "$env:USERPROFILE\.anime" }) -join ';'; [Environment]::SetEnvironmentVariable("Path",$np,"User")
   ```
-  *(O si tenés el archivo del proyecto, simplemente hacé doble clic en `uninstall.bat`)*
-
 - En **Linux / macOS**:
   ```bash
   rm -rf ~/.anime ~/.local/bin/anime /usr/local/bin/anime
