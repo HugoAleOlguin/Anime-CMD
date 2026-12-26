@@ -17,6 +17,18 @@
 
 ---
 
+## 📸 Capturas
+
+| Inicio & Continuar | Resultados en `<1s` |
+| :---: | :---: |
+| ![Inicio](assets/screenshots/1.png) | ![Resultados](assets/screenshots/2.png) |
+
+| Selector de capítulos | Reproducción en MPV |
+| :---: | :---: |
+| ![Capítulos](assets/screenshots/3.png) | ![MPV](assets/screenshots/4.png) |
+
+---
+
 ## ⚡ Instalación rápida en 1 solo comando
 
 ### 🪟 Windows
